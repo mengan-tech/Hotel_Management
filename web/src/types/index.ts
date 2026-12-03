@@ -45,17 +45,18 @@ export interface Booking {
   status: BookingStatus
   specialRequest?: string
   totalUsd: number
-  // Only present when the request uses json-server's _expand=roomType / _expand=room
   roomType?: RoomType
   room?: Room
 }
 
+// Checking for available room in the database
 export interface AvailabilityQuery {
   checkIn: string
   checkOut: string
   guests: number
 }
 
+// Input for creating a booking
 export interface CreateBookingInput {
   userId: number
   roomTypeId: number

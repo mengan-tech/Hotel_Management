@@ -26,7 +26,7 @@ export const authService = {
       name: input.name.trim(),
       email: input.email.trim().toLowerCase(),
       phone: input.phone.trim(),
-      role: 'GUEST', // guests register themselves; staff are created by the manager
+      role: 'GUEST', // guests register themselves
     })
     return data
   },

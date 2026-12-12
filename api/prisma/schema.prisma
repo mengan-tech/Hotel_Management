@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  GUEST
+  RECEPTIONIST
+  MANAGER
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  name         String
+  email        String    @unique
+  phone        String
+  passwordHash String
+  role         Role      @default(GUEST)
+  createdAt    DateTime  @default(now())
+  bookings     Booking[]
+}
+
+model RoomType {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique
+  description String
+  bed         String
+  sizeM2      Int
+  capacity    Int
+  priceUsd    Decimal      @db.Decimal(10, 2)
+  priceKhr    Decimal      @db.Decimal(15, 2)
+  features    String[]
+  photos      String[]
+  active      Boolean      @default(true)
+  rooms       Room[]
+  bookedRooms BookedRoom[]
+}
+
+model Room {
+  id          Int          @id @default(autoincrement())
+  number      String       @unique
+  floor       Int
+  status      RoomStatus   @default(AVAILABLE)
+  roomTypeId  Int
+  roomType    RoomType     @relation(fields: [roomTypeId], references: [id])
+  bookedRooms BookedRoom[]
+
+  @@index([roomTypeId])
+}
+
+model Booking {
+  id             Int           @id @default(autoincrement())
+  userId         Int?
+  user           User?         @relation(fields: [userId], references: [id])
+  guestName      String?
+  guestPhone     String?
+  checkIn        DateTime      @db.Date
+  checkOut       DateTime      @db.Date
+  guests         Int
+  status         BookingStatus @default(PENDING)
+  specialRequest String?
+  totalUsd       Decimal       @db.Decimal(10, 2)
+  totalKhr       Decimal       @db.Decimal(15, 2)
+  createdAt      DateTime      @default(now())
+  items          BookedRoom[]
+  invoice        Invoice?
+
+  @@index([checkIn, checkOut])
+  @@index([userId])
+}
+
+model BookedRoom {
+  id         Int      @id @default(autoincrement())
+  bookingId  Int
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  roomTypeId Int
+  roomType   RoomType @relation(fields: [roomTypeId], references: [id])
+  roomId     Int?
+  room       Room?    @relation(fields: [roomId], references: [id])
+  priceUsd   Decimal  @db.Decimal(10, 2)
+  priceKhr   Decimal  @db.Decimal(15, 2)
+
+  @@index([roomId])
+  @@index([roomTypeId])
+}
+
+model Invoice {
+  id            Int       @id @default(autoincrement())
+  bookingId     Int       @unique
+  booking       Booking   @relation(fields: [bookingId], references: [id])
+  number        String    @unique
+  roomTotal     Decimal   @db.Decimal(10, 2)
+  extrasTotal   Decimal   @db.Decimal(10, 2)
+  total         Decimal   @db.Decimal(10, 2)
+  paymentMethod String?
+  paidAt        DateTime?
+}

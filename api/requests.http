@@ -1,0 +1,283 @@
+@baseUrl = http://localhost:3000
+@json = application/json
+
+# Run with the VS Code "REST Client" extension, or copy the URLs into curl.
+# Every section lists the happy path first, then the failure cases with the
+# status code it must return.
+
+### 1. Demo route (200)
+GET {{baseUrl}}/
+
+### 2. List room types (200, {data, meta})
+GET {{baseUrl}}/room-types?page=1&limit=10
+
+### 3. Search room types (200)
+GET {{baseUrl}}/room-types?search=twin
+
+### 4. One room type (200)
+GET {{baseUrl}}/room-types/1
+
+### 5. Missing room type (404)
+GET {{baseUrl}}/room-types/999
+
+### 6. Availability, 2 guests (200)
+GET {{baseUrl}}/room-types/available?checkIn=2027-02-10&checkOut=2027-02-12&guests=2
+
+### 7. Availability with checkOut before checkIn (400)
+GET {{baseUrl}}/room-types/available?checkIn=2027-02-12&checkOut=2027-02-10
+
+### 8. Create a room type (201)
+POST {{baseUrl}}/room-types
+Content-Type: {{json}}
+
+{
+  "name": "Garden Villa",
+  "description": "A small villa by the garden.",
+  "bed": "King bed",
+  "sizeM2": 50,
+  "capacity": 4,
+  "priceUsd": 95.5,
+  "priceKhr": 391550,
+  "features": ["Free Wi-Fi", "Garden view"],
+  "photos": []
+}
+
+### 9. Create with capacity 0 (400, validation)
+POST {{baseUrl}}/room-types
+Content-Type: {{json}}
+
+{
+  "name": "Bad room",
+  "description": "x",
+  "bed": "x",
+  "sizeM2": 10,
+  "capacity": 0,
+  "priceUsd": 10,
+  "priceKhr": 41000,
+  "features": [],
+  "photos": []
+}
+
+### 10. Create with a field that is not in the DTO (400, forbidNonWhitelisted)
+POST {{baseUrl}}/room-types
+Content-Type: {{json}}
+
+{
+  "name": "Sneaky",
+  "description": "x",
+  "bed": "x",
+  "sizeM2": 10,
+  "capacity": 2,
+  "priceUsd": 10,
+  "priceKhr": 41000,
+  "features": [],
+  "photos": [],
+  "isAdmin": true
+}
+
+### 11. Create with a name that already exists (409, P2002)
+POST {{baseUrl}}/room-types
+Content-Type: {{json}}
+
+{
+  "name": "Twin Room",
+  "description": "duplicate",
+  "bed": "x",
+  "sizeM2": 10,
+  "capacity": 2,
+  "priceUsd": 10,
+  "priceKhr": 41000,
+  "features": [],
+  "photos": []
+}
+
+### 12. Update a room type (200)
+PATCH {{baseUrl}}/room-types/1
+Content-Type: {{json}}
+
+{
+  "priceUsd": 27.5
+}
+
+### 13. Update a missing room type (404)
+PATCH {{baseUrl}}/room-types/999
+Content-Type: {{json}}
+
+{
+  "priceUsd": 27.5
+}
+
+### 14. Deactivate a room type (204, soft delete)
+DELETE {{baseUrl}}/room-types/4
+
+### 15. Rooms filtered by type (200)
+GET {{baseUrl}}/rooms?roomTypeId=1
+
+### 16. Rooms filtered by status (200)
+GET {{baseUrl}}/rooms?status=CLEANING
+
+### 17. Invalid status filter (400, enum)
+GET {{baseUrl}}/rooms?status=CLEANINGG
+
+### 18. One room with its type (200)
+GET {{baseUrl}}/rooms/1
+
+### 19. Create a room (201)
+POST {{baseUrl}}/rooms
+Content-Type: {{json}}
+
+{
+  "number": "401",
+  "floor": 4,
+  "roomTypeId": 1
+}
+
+### 20. Create a room with a number that exists (409)
+POST {{baseUrl}}/rooms
+Content-Type: {{json}}
+
+{
+  "number": "101",
+  "floor": 1,
+  "roomTypeId": 1
+}
+
+### 21. Create a room for a missing room type (404)
+POST {{baseUrl}}/rooms
+Content-Type: {{json}}
+
+{
+  "number": "402",
+  "floor": 4,
+  "roomTypeId": 99
+}
+
+### 22. Change a room status (200)
+PATCH {{baseUrl}}/rooms/1
+Content-Type: {{json}}
+
+{
+  "status": "MAINTENANCE"
+}
+
+### 23. Delete a room with booking history (409)
+DELETE {{baseUrl}}/rooms/1
+
+### 24. Delete a room with no history (204)
+DELETE {{baseUrl}}/rooms/18
+
+### 25. List bookings of a user (200)
+GET {{baseUrl}}/bookings?userId=1&limit=5
+
+### 26. One booking with items, room type, room and invoice (200)
+GET {{baseUrl}}/bookings/3
+
+### 27. Missing booking (404)
+GET {{baseUrl}}/bookings/999
+
+### 28. Create a booking (201)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 1,
+  "checkIn": "2027-02-10",
+  "checkOut": "2027-02-12",
+  "guests": 2,
+  "specialRequest": "High floor if possible",
+  "items": [{ "roomTypeId": 1, "quantity": 1 }]
+}
+
+### 29. Create a walk-in booking (201)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "guestName": "Walk In",
+  "guestPhone": "012999888",
+  "checkIn": "2027-02-10",
+  "checkOut": "2027-02-11",
+  "guests": 1,
+  "items": [{ "roomTypeId": 2, "quantity": 1 }]
+}
+
+### 30. Booking with both a user and a walk-in guest (400)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 1,
+  "guestName": "X",
+  "guestPhone": "1",
+  "checkIn": "2027-02-10",
+  "checkOut": "2027-02-11",
+  "guests": 1,
+  "items": [{ "roomTypeId": 1, "quantity": 1 }]
+}
+
+### 31. checkOut before checkIn (400)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 1,
+  "checkIn": "2027-02-12",
+  "checkOut": "2027-02-10",
+  "guests": 1,
+  "items": [{ "roomTypeId": 1, "quantity": 1 }]
+}
+
+### 32. Stay longer than 21 nights (400)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 1,
+  "checkIn": "2027-03-01",
+  "checkOut": "2027-03-26",
+  "guests": 1,
+  "items": [{ "roomTypeId": 1, "quantity": 1 }]
+}
+
+### 33. More rooms than are free (409)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 1,
+  "checkIn": "2027-02-10",
+  "checkOut": "2027-02-12",
+  "guests": 8,
+  "items": [{ "roomTypeId": 1, "quantity": 4 }]
+}
+
+### 34. Illegal status change (409)
+PATCH {{baseUrl}}/bookings/1
+Content-Type: {{json}}
+
+{
+  "status": "CHECKED_OUT"
+}
+
+### 35. Pending booking to confirmed (200)
+PATCH {{baseUrl}}/bookings/5
+Content-Type: {{json}}
+
+{
+  "status": "CONFIRMED"
+}
+
+### 36. Delete a pending booking (204)
+DELETE {{baseUrl}}/bookings/9
+
+### 37. Delete a booking with an invoice (409)
+DELETE {{baseUrl}}/bookings/3
+
+### 38. Users, never returning passwordHash (200)
+GET {{baseUrl}}/users
+
+### 39. Only managers (200)
+GET {{baseUrl}}/users?role=MANAGER
+
+### 40. Missing user (404)
+GET {{baseUrl}}/users/999

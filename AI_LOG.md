@@ -41,3 +41,18 @@
   - in the validation.ts:
     - the error messages is written for checkIn, checkOut or guests in the booking.
     - the regular expression is as like i study in compiler course.
+
+## Q5: i asked AI to build the architecture of API for me
+- I learn:
+  - The frontend talk to backend via API. From controllers to service to prisma and talk to progreSQL that run in a docker which is another environment (WSL 2).
+  - A module declares its controllers and providers
+  - The booking is created inside a transaction, so rooms, price snapshots and totals are written together
+
+## Q6: i have asked AI to generate a picture of a Hotel management system
+- I learn:
+  - i need a lot of time to point from one entity to one entity that way i use AI to generate the picture for me.
+
+## Q7: i have asked AI to generate a structure of an API.md
+- I learn:
+  - i understand how to write a structure of api.md.
+  - the method it use to reqeust and return the result

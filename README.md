@@ -9,7 +9,34 @@ A web application for a small hotel: guests search free rooms by date and book o
 
 
 ## Architecture:
-- M1 (Frontend prototype): the Vue app talks to a mock api made with json-server: web (HTTP/JSON) -> json-server (service) -> db.json acts as a database for a time being
+- M1 (Frontend prototype): **the Vue app talks to a mock api made with json-server: web (HTTP/JSON) -> json-server (service) -> db.json acts as a database for a time being**
+
+- M2 (Backend): **The api exists but the SPA still use the mock (we not yet integrate between frontend and backend). The api (request something) that open on port 3000 and it goes through the prisma which is the data access layer. This layer will fetch data from the PostgreSQL on a port 3001.**
+
+## Run it locally
+### 1. Database 
+```bash
+docker compose up -d
+docker compose ps
+```
+
+### 2. API -> http://localhost:3000/api/docs
+```bash
+cd api
+npm install # if running this for the first time
+cp .env.example .env
+npx prisma migrate dev
+npm run db:seed
+npm run start:dev
+```
+
+### 3. Web -> http://localhost:5173
+```bash
+cd web
+npm install # run this for the first time
+npm run mock # run this now cause not yet integrate
+npm run dev
+```
 
 ## Frontend structure:
 web/src/:
@@ -21,20 +48,44 @@ web/src/:
  - types: create interface of each entity
  - utils: validation rules
 
- ## Running the project
-- cd web/
-- npm run dev (copy the link that it creates) and open http://localhost:5173
-- npm run mock (run the api to fetch data)
-- npm run type-check: check
+
+
+## Backend structure:
+ api/:
+ - main.ts: bootstraps app: global, CORS, Swagger at /api/docs
+ - app.module.ts: is a root module that has a `ConfigModule`, `PrismaModule` and the four feature modules
+ - prisma: `PrismaModule` and `PrismaService`
+ - common: The shared code has `PaginationQueryDto` and `PrismaExceptionFilter`
+ - room-types: room type CRUD + availability search
+ - rooms: Room CRUD with type/status
+ - bookings: booking CRUD
+ - users: Read-only user, passwordHash
+
+## Request lifecycle
+Http request:
+ - mi
+
+
 
 ## Environment variables
-In web/src/services/api.ts
 
-## Test accounts
+| Name | Purpose | Example |
+|---|---|---|
+| DATABASE_URL | PostgreSQL connection string | postgresql://hotel:hotel@127.0.0.1:5432/hotel?schema=public |
+| PORT | API port | 3000 |
+| CORS_ORIGIN | Allowed browser origin | http://localhost:5173 |
+
+## Test accounts (seeded)
 | Role| Email| Password|
 |---|---|---|
-| Guest| mengan@example.com| |
-| Receptionist|||
+| Guest| mengan@example.com|Password123! |
+| Receptionist|reception@example.com | Password123! |
+
+## API documentation
+Swagger UI at http://localhost:3000/api/docs · contract in docs/api.md · ERD in docs/erd.md
+
+## Tests
+'cd api && npm test' · 'npm run test:e2e'
 
 ## Project Documents:
 - PROPOSAL.md: problems, roles, user stories, MVP scope

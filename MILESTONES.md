@@ -24,3 +24,10 @@ Explain: we decided to move the manager dashboard to the nice-to-have features:
 
 - RoomType to Room is 1-N: mean 1 type of room can have many rooms. Example like Single standard room this type can have many physical rooms (101, 102, 103...)
 - Booking to Room is N-N: A room is booked many times, with data ranges. One booking can have many rooms. The link has its own data.
+
+## M3 - Integration between API and Web. Add guard to API.
+**Where is the token stored in the browser, and what attack does that choice protect against or expose?**
+
+- The login token (a JWT) is stored in an httpOnly cookie called hms_token.
+- Protects against: XSS stealing the token because the cookie is httpOnly, javascript can't read it.
+- Expose: CSRF. the browser sends cookies automatically, so another website could try to make my browser send a request to my API.

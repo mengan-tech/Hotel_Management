@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BaseInput from '@/components/BaseInput.vue'
+import { apiMessage } from '@/services/api'
 import { NoRoomAvailableError, bookingService } from '@/services/bookingService'
 import { roomService } from '@/services/roomService'
 import { useAuthStore } from '@/stores/auth'
@@ -16,7 +17,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const today = todayISO()
 
-
+// ---- Form, pre-filled from the search (?checkIn=...&checkOut=...&guests=...) ----
 const q = route.query
 const form = ref({
   checkIn: typeof q.checkIn === 'string' ? q.checkIn : '',
@@ -25,7 +26,7 @@ const form = ref({
   specialRequest: '',
 })
 
-//Validation: always computed, but only shown after the first click on Confirm
+// ---- Validation: always computed, but only shown after the first click on Confirm ----
 const submitted = ref(false)
 const stayErrors = computed(() => validateStay(form.value, { capacity: props.roomType.capacity }))
 const stayValid = computed(() => !hasErrors(stayErrors.value))
@@ -39,14 +40,15 @@ const shown = computed<ShownErrors>(() =>
   submitted.value ? { ...stayErrors.value, specialRequest: requestError.value } : {},
 )
 
-//only when the dates are valid so the price can be computed
+// ---- Price (only when the dates are valid) ----
 const nights = computed(() =>
   stayValid.value ? nightsBetween(form.value.checkIn, form.value.checkOut) : 0,
 )
 const totalUsd = computed(() => nights.value * props.roomType.priceUsd)
 const totalKhr = computed(() => nights.value * props.roomType.priceKhr)
 
-//Live availability check whenever dates/guests change
+// ---- Live availability check whenever dates/guests change ----
+// Only for a nicer UI: the real protection is the check when the booking is created.
 const availability = ref<'idle' | 'checking' | 'available' | 'unavailable' | 'error'>('idle')
 let lastCheck = 0
 watch(
@@ -59,8 +61,8 @@ watch(
     const checkId = ++lastCheck
     availability.value = 'checking'
     try {
-      const room = await roomService.findFreeRoom(props.roomType.id, form.value)
-      if (checkId === lastCheck) availability.value = room ? 'available' : 'unavailable'
+      const free = await roomService.isAvailable(props.roomType.id, form.value)
+      if (checkId === lastCheck) availability.value = free ? 'available' : 'unavailable'
     } catch {
       if (checkId === lastCheck) availability.value = 'error'
     }
@@ -68,7 +70,7 @@ watch(
   { immediate: true },
 )
 
-//Submit
+// ---- Submit ----
 const submitting = ref(false)
 const submitError = ref<string | null>(null)
 
@@ -79,7 +81,7 @@ async function onSubmit() {
 
   const { checkIn, checkOut, guests, specialRequest } = form.value
 
-  //go to login, then come back again with the same dates
+  // Not logged in: go to login, then come back here with the same dates.
   if (!auth.user) {
     const back = router.resolve({
       name: 'room-detail',
@@ -92,24 +94,21 @@ async function onSubmit() {
 
   submitting.value = true
   try {
-    const booking = await bookingService.createBooking(
-      {
-        userId: auth.user.id,
-        roomTypeId: props.roomType.id,
-        checkIn,
-        checkOut,
-        guests,
-        specialRequest: specialRequest.trim() || undefined,
-      },
-      props.roomType.priceUsd,
-    )
+    // The server checks availability again, assigns the room and calculates the price.
+    const booking = await bookingService.createBooking({
+      items: [{ roomTypeId: props.roomType.id, quantity: 1 }],
+      checkIn,
+      checkOut,
+      guests,
+      specialRequest: specialRequest.trim() || undefined,
+    })
     router.push({ name: 'my-bookings', query: { created: String(booking.id) } })
   } catch (e) {
     if (e instanceof NoRoomAvailableError) {
       availability.value = 'unavailable'
       submitError.value = 'Sorry, the last room of this type was just booked. Try other dates.'
     } else {
-      submitError.value = "Couldn't create the booking. Check your connection and try again."
+      submitError.value = apiMessage(e, "Couldn't create the booking. Try again.")
     }
   } finally {
     submitting.value = false

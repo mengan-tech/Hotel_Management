@@ -281,3 +281,83 @@ GET {{baseUrl}}/users?role=MANAGER
 
 ### 40. Missing user (404)
 GET {{baseUrl}}/users/999
+
+### 41. who am I, before login (401)
+GET {{baseUrl}}/auth/me
+
+### 42. Register a new guest (201 + Set-Cookie)
+POST {{baseUrl}}/auth/register
+Content-Type: {{json}}
+
+{
+  "name": "Test User",
+  "email": "test@example.com",
+  "phone": "070710919",
+  "password": "longpassword"
+}
+
+### 43. Try to register as MANAGER (403)
+POST {{baseUrl}}/auth/register
+Content-Type: {{json}}
+
+{
+  "name": "Test User",
+  "email": "test@example.com",
+  "phone": "070710919",
+  "password": "longpassword",
+  "role": "MANAGER"
+}
+
+### 44. Wrong password (401)
+POST {{baseUrl}}/auth/login
+Content-Type: {{json}}
+
+{
+  "email": "test@example.com",
+  "password": "wrongpassword"
+}
+
+### 45. Login with a seed account
+POST {{baseUrl}}/auth/login
+Content-Type: {{json}}
+
+{
+  "email": "mengan@example.com",
+  "password": "Password123!"
+}
+
+### 46. who am I, after login (200)
+GET {{baseUrl}}/auth/me
+
+### 47. Logout (204)
+POST {{baseUrl}}/auth/logout
+
+### 48. Guest lists rooms (403)
+GET {{baseUrl}}/rooms
+
+### 49. Guest list users (403)
+GET {{baseUrl}}/users
+
+### 50. IDOR attemp (400)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 2,
+  "checkIn": "2027-02-10",
+  "checkOut": "2027-02-12",
+  "guests": 2,
+  "items": [{ "roomTypeId": 3, "quantity": 1 }]
+}
+
+### 51. Too many guests (400)
+POST {{baseUrl}}/bookings
+Content-Type: {{json}}
+
+{
+  "userId": 2,
+  "checkIn": "2027-03-10",
+  "checkOut": "2027-03-12",
+  "guests": 5,
+  "items": [{ "roomTypeId": 3, "quantity": 1 }]
+}

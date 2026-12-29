@@ -5,9 +5,9 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 const router = useRouter()
 
-function logout() {
-  auth.logout()
-  router.push({ name: 'home' })
+async function logout() {
+  await auth.logout() // POST /auth/logout: the API deletes the cookie
+  await router.push({ name: 'home' })
 }
 </script>
 
@@ -24,11 +24,23 @@ function logout() {
       <div class="flex items-center gap-4 text-sm sm:gap-6">
         <RouterLink to="/rooms" class="nav-link text-muted hover:text-ink">Rooms</RouterLink>
 
-        <!-- The UI only shows what the visitor can use -->
+        <!-- The UI only shows links this role can use (the API checks again) -->
+        <RouterLink
+          v-if="auth.hasRole('GUEST')"
+          to="/my-bookings"
+          class="nav-link text-muted hover:text-ink"
+        >
+          My bookings
+        </RouterLink>
+        <RouterLink
+          v-if="auth.isStaff"
+          to="/staff/bookings"
+          class="nav-link text-muted hover:text-ink"
+        >
+          Front desk
+        </RouterLink>
+
         <template v-if="auth.user">
-          <RouterLink to="/my-bookings" class="nav-link text-muted hover:text-ink">
-            My bookings
-          </RouterLink>
           <span class="hidden items-center gap-2 md:flex">
             <span
               class="grid size-7 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-primary"
@@ -36,6 +48,12 @@ function logout() {
               {{ auth.user.name.charAt(0) }}
             </span>
             {{ auth.user.name }}
+            <span
+              v-if="auth.isStaff"
+              class="rounded-full bg-surface px-2 py-0.5 text-xs text-muted"
+            >
+              {{ auth.user.role.toLowerCase() }}
+            </span>
           </span>
           <button type="button" class="text-muted hover:text-ink" @click="logout">Log out</button>
         </template>

@@ -6,23 +6,26 @@ import RoomTypeCard from '../components/RoomTypeCard.vue'
 import RoomCardSkeleton from '../components/RoomCardSkeleton.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { roomService } from '../services/roomService'
-import type { AvailabilityQuery, RoomType } from '../types'
+import type { AvailabilityQuery, RoomType, AvailableRoomType } from '../types'
 import { formatDate, nightsBetween, plural } from '../utils/format'
+import { hasErrors, validateStay } from '../utils/validation'
 
 const route = useRoute()
 const router = useRouter()
 
 //3 states of the page
-const roomTypes = ref<RoomType[]>([])
+const roomTypes = ref<(RoomType | AvailableRoomType)[]>([])
 const loading = ref(false)
 const error = ref(false)
 
+// The URL can be edited by hand, so the dates are validated like the form does.
+// An invalid query (past dates, check-out before check-in…) shows all room types instead.
 function parseQuery(q: LocationQuery): AvailabilityQuery | null {
   const { checkIn, checkOut, guests } = q
   if (typeof checkIn !== 'string' || typeof checkOut !== 'string' || typeof guests !== 'string')
     return null
-  const g = Number(guests)
-  return Number.isInteger(g) && g > 0 ? { checkIn, checkOut, guests: g } : null
+  const parsed = { checkIn, checkOut, guests: Number(guests) }
+  return hasErrors(validateStay(parsed)) ? null : parsed
 }
 const query = computed(() => parseQuery(route.query))
 
@@ -80,7 +83,7 @@ const subheading = computed(() => {
       <h1 class="mt-3 text-3xl font-bold sm:text-4xl">Find a room for your dates</h1>
       <p class="mt-3 max-w-xl text-sm text-muted">
         Pick check-in and check-out dates and the number of guests. We only show rooms that are free
-        for every night of your stay.
+        for every night of your stay. You can mix several rooms and room types in one booking.
       </p>
       <div class="mt-6">
         <SearchForm :initial="query" @search="onSearch" />
@@ -119,7 +122,7 @@ const subheading = computed(() => {
       :title="query ? 'No rooms are free for these dates' : 'No room types yet'"
       :message="
         query
-          ? 'Every room type is booked or too small for your group. Try other dates or fewer guests.'
+          ? 'Every room is booked, or the free rooms together are too small for your group. Try other dates or fewer guests.'
           : 'The hotel has not added any room types yet.'
       "
       :action-label="query ? 'Change dates' : undefined"
@@ -128,7 +131,13 @@ const subheading = computed(() => {
 
     <!-- 4. Data -->
     <div v-else class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-      <RoomTypeCard v-for="rt in roomTypes" :key="rt.id" :room-type="rt" :query="query" />
+      <RoomTypeCard
+        v-for="rt in roomTypes"
+        :key="rt.id"
+        :room-type="rt"
+        :query="query"
+        :free-rooms="'freeRooms' in rt ? rt.freeRooms : undefined"
+      />
     </div>
   </section>
 </template>

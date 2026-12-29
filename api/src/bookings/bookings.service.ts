@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { BookingStatus, Prisma, RoomStatus } from '@prisma/client';
+import type { AuthUser } from '../auth/auth-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { QueryBookingDto } from './dto/query-booking.dto';
@@ -20,7 +22,11 @@ const BLOCKING: BookingStatus[] = [
 // Which status may follow which. Anything else is a 409.
 const ALLOWED: Record<BookingStatus, BookingStatus[]> = {
   PENDING: [BookingStatus.CONFIRMED, BookingStatus.CANCELLED],
-  CONFIRMED: [BookingStatus.CHECKED_IN, BookingStatus.CANCELLED, BookingStatus.NO_SHOW],
+  CONFIRMED: [
+    BookingStatus.CHECKED_IN,
+    BookingStatus.CANCELLED,
+    BookingStatus.NO_SHOW,
+  ],
   CHECKED_IN: [BookingStatus.CHECKED_OUT],
   CHECKED_OUT: [],
   CANCELLED: [],
@@ -28,6 +34,18 @@ const ALLOWED: Record<BookingStatus, BookingStatus[]> = {
 };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const HOTEL_TIME_ZONE = 'Asia/Phnom_Penh';
+
+// Today's date at the hotel, as "YYYY-MM-DD" (the server may run in another time zone).
+const hotelToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: HOTEL_TIME_ZONE }).format(
+    new Date(),
+  );
+
+// A @db.Date value from Prisma -> "YYYY-MM-DD"
+const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
+
+const isStaff = (user: AuthUser) => user.role !== 'GUEST';
 const MAX_NIGHTS = 21;
 const MAX_DAYS_AHEAD = 300;
 
@@ -47,8 +65,10 @@ const INCLUDE = {
 export class BookingsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: QueryBookingDto) {
-    const { page, limit, userId, status } = query;
+  async findAll(query: QueryBookingDto, user: AuthUser) {
+    const { page, limit, status } = query;
+    // A guest only ever sees their own bookings, whatever ?userId= says.
+    const userId = isStaff(user) ? query.userId : user.id;
     const where: Prisma.BookingWhereInput = {
       ...(userId ? { userId } : {}),
       ...(status ? { status } : {}),
@@ -65,16 +85,37 @@ export class BookingsService {
       this.prisma.booking.count({ where }),
     ]);
 
-    return { data: rows.map((row) => this.toJson(row)), meta: { page, limit, total } };
+    return {
+      data: rows.map((row) => this.toJson(row)),
+      meta: { page, limit, total },
+    };
   }
 
-  async findOne(id: number) {
-    const booking = await this.prisma.booking.findUnique({ where: { id }, include: INCLUDE });
+  async findOne(id: number, user: AuthUser) {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id },
+      include: INCLUDE,
+    });
     if (!booking) throw new NotFoundException(`No booking ${id}`);
+    this.checkOwner(booking, user);
     return this.toJson(booking);
   }
 
-  async create(dto: CreateBookingDto) {
+  async create(body: CreateBookingDto, user: AuthUser) {
+    // IDOR fix: a guest books for THEMSELVES. The user id comes from the login
+    // cookie, never from the request body (otherwise "userId": 2 books for someone else).
+    if (
+      !isStaff(user) &&
+      (body.userId ?? body.guestName ?? body.guestPhone) !== undefined
+    ) {
+      throw new BadRequestException(
+        'Guests book for themselves: do not send userId, guestName or guestPhone',
+      );
+    }
+    const dto: CreateBookingDto = isStaff(user)
+      ? body
+      : { ...body, userId: user.id };
+
     const { checkIn, checkOut, nights } = this.checkDates(dto);
     await this.checkGuest(dto);
 
@@ -85,15 +126,29 @@ export class BookingsService {
         priceUsd: number;
         priceKhr: number;
       }[] = [];
+      let capacity = 0; // how many guests the chosen rooms can hold
 
       for (const item of dto.items) {
-        const roomType = await tx.roomType.findUnique({ where: { id: item.roomTypeId } });
-        if (!roomType) throw new NotFoundException(`No room type ${item.roomTypeId}`);
+        const roomType = await tx.roomType.findUnique({
+          where: { id: item.roomTypeId },
+        });
+        if (!roomType)
+          throw new NotFoundException(`No room type ${item.roomTypeId}`);
         if (!roomType.active) {
-          throw new ConflictException(`Room type ${item.roomTypeId} is not bookable`);
+          throw new ConflictException(
+            `Room type ${item.roomTypeId} is not bookable`,
+          );
         }
 
-        const rooms = await this.pickFreeRooms(tx, roomType.id, item.quantity, checkIn, checkOut);
+        capacity += roomType.capacity * item.quantity;
+
+        const rooms = await this.pickFreeRooms(
+          tx,
+          roomType.id,
+          item.quantity,
+          checkIn,
+          checkOut,
+        );
         for (const room of rooms) {
           lines.push({
             roomId: room.id,
@@ -102,6 +157,12 @@ export class BookingsService {
             priceKhr: Number(roomType.priceKhr),
           });
         }
+      }
+
+      if (dto.guests > capacity) {
+        throw new BadRequestException(
+          `${dto.guests} guests do not fit: these rooms hold at most ${capacity}`,
+        );
       }
 
       const perNightUsd = lines.reduce((sum, line) => sum + line.priceUsd, 0);
@@ -128,22 +189,41 @@ export class BookingsService {
     return this.toJson(booking);
   }
 
-  async update(id: number, dto: UpdateBookingDto) {
+  async update(id: number, dto: UpdateBookingDto, user: AuthUser) {
     const booking = await this.prisma.booking.findUnique({
       where: { id },
       include: { items: true },
     });
     if (!booking) throw new NotFoundException(`No booking ${id}`);
+    this.checkOwner(booking, user);
 
-    const statusChanged = dto.status !== undefined && dto.status !== booking.status;
+    // A guest may only cancel (or edit the special request), and only before the check-in date.
+    if (!isStaff(user)) {
+      if (dto.status !== undefined && dto.status !== BookingStatus.CANCELLED) {
+        throw new ForbiddenException('Guests can only cancel a booking');
+      }
+      if (dateOnly(booking.checkIn) <= hotelToday()) {
+        throw new ConflictException(
+          'A booking can only be changed before the check-in date',
+        );
+      }
+    }
+
+    const statusChanged =
+      dto.status !== undefined && dto.status !== booking.status;
     if (statusChanged && !ALLOWED[booking.status].includes(dto.status!)) {
-      throw new ConflictException(`Cannot change status from ${booking.status} to ${dto.status}`);
+      throw new ConflictException(
+        `Cannot change status from ${booking.status} to ${dto.status}`,
+      );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.booking.update({
         where: { id },
-        data: { status: dto.status ?? undefined, specialRequest: dto.specialRequest ?? undefined },
+        data: {
+          status: dto.status ?? undefined,
+          specialRequest: dto.specialRequest ?? undefined,
+        },
         include: INCLUDE,
       });
 
@@ -177,6 +257,7 @@ export class BookingsService {
     return this.toJson(updated);
   }
 
+  // Only managers reach this (@Roles('MANAGER') in the controller), so no user check here.
   async remove(id: number) {
     const booking = await this.prisma.booking.findUnique({
       where: { id },
@@ -188,13 +269,25 @@ export class BookingsService {
       booking.status !== BookingStatus.PENDING &&
       booking.status !== BookingStatus.CANCELLED
     ) {
-      throw new ConflictException(`Booking ${id} is ${booking.status} and cannot be deleted`);
+      throw new ConflictException(
+        `Booking ${id} is ${booking.status} and cannot be deleted`,
+      );
     }
     if (booking.invoice) {
-      throw new ConflictException(`Booking ${id} has an invoice and cannot be deleted`);
+      throw new ConflictException(
+        `Booking ${id} has an invoice and cannot be deleted`,
+      );
     }
 
     await this.prisma.booking.delete({ where: { id } });
+  }
+
+  // Ownership check: staff may see every booking, a guest only their own.
+  // (403 rather than 404 to match docs/api.md; 404 would also hide that the id exists.)
+  private checkOwner(booking: { userId: number | null }, user: AuthUser) {
+    if (!isStaff(user) && booking.userId !== user.id) {
+      throw new ForbiddenException('This is not your booking');
+    }
   }
 
   // Rooms of this type that are not in maintenance and not held by another booking.
@@ -209,7 +302,8 @@ export class BookingsService {
       where: { roomTypeId, status: { not: RoomStatus.MAINTENANCE } },
       orderBy: { id: 'asc' },
     });
-    if (rooms.length === 0) throw new ConflictException(`No rooms of type ${roomTypeId}`);
+    if (rooms.length === 0)
+      throw new ConflictException(`No rooms of type ${roomTypeId}`);
 
     const takenRows = await tx.bookedRoom.findMany({
       where: {
@@ -238,17 +332,27 @@ export class BookingsService {
   private checkDates(dto: CreateBookingDto) {
     const checkIn = new Date(dto.checkIn);
     const checkOut = new Date(dto.checkOut);
-    if (checkIn >= checkOut) throw new BadRequestException('checkOut must be after checkIn');
+    if (dto.checkIn.slice(0, 10) < hotelToday()) {
+      throw new BadRequestException('checkIn cannot be in the past');
+    }
+    if (checkIn >= checkOut)
+      throw new BadRequestException('checkOut must be after checkIn');
 
-    const nights = Math.round((checkOut.getTime() - checkIn.getTime()) / MS_PER_DAY);
+    const nights = Math.round(
+      (checkOut.getTime() - checkIn.getTime()) / MS_PER_DAY,
+    );
     if (nights > MAX_NIGHTS) {
-      throw new BadRequestException(`A stay can be at most ${MAX_NIGHTS} nights`);
+      throw new BadRequestException(
+        `A stay can be at most ${MAX_NIGHTS} nights`,
+      );
     }
 
     const furthest = new Date();
     furthest.setUTCDate(furthest.getUTCDate() + MAX_DAYS_AHEAD);
     if (checkIn > furthest) {
-      throw new BadRequestException(`A booking can be made at most ${MAX_DAYS_AHEAD} days ahead`);
+      throw new BadRequestException(
+        `A booking can be made at most ${MAX_DAYS_AHEAD} days ahead`,
+      );
     }
 
     return { checkIn, checkOut, nights };
@@ -257,14 +361,20 @@ export class BookingsService {
   private async checkGuest(dto: CreateBookingDto) {
     const walkIn = Boolean(dto.guestName && dto.guestPhone);
     if (dto.userId && walkIn) {
-      throw new BadRequestException('Send either userId or guestName and guestPhone, not both');
+      throw new BadRequestException(
+        'Send either userId or guestName and guestPhone, not both',
+      );
     }
     if (!dto.userId && !walkIn) {
-      throw new BadRequestException('Send either userId or guestName and guestPhone');
+      throw new BadRequestException(
+        'Send either userId or guestName and guestPhone',
+      );
     }
 
     if (dto.userId) {
-      const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+      const user = await this.prisma.user.findUnique({
+        where: { id: dto.userId },
+      });
       if (!user) throw new NotFoundException(`No user ${dto.userId}`);
     }
   }

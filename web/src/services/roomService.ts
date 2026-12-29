@@ -1,58 +1,50 @@
 import { api } from './api'
-import type { AvailabilityQuery, Booking, BookingStatus, Room, RoomType } from '@/types'
-
-// Booking with status like these block the room for the requested dates, so we cannot assign it to another booking.
-const BLOCKING: BookingStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
-
-
-// load all rooms and bookings from the database
-async function loadRoomsAndBookings(): Promise<{ rooms: Room[]; bookings: Booking[] }> {
-  const [rooms, bookings] = await Promise.all([
-    api.get<Room[]>('/rooms').then((r) => r.data),
-    api.get<Booking[]>('/bookings').then((r) => r.data),
-  ])
-  return { rooms, bookings }
-}
-
-
-// when loads all the bookings and rooms, this check filter that take booking_status only pending, confirmed and checked_in only
-function roomIsFree(room: Room, bookings: Booking[], q: AvailabilityQuery): boolean {
-  // check dates overlap
-  const overlaps = (b: Booking) => b.checkIn < q.checkOut && b.checkOut > q.checkIn
-  return (
-    room.status !== 'MAINTENANCE' &&
-    !bookings.some((b) => b.roomId === room.id && BLOCKING.includes(b.status) && overlaps(b))
-  )
-}
+import type { AvailabilityQuery, AvailableRoomType, Paginated, RoomType } from '@/types'
 
 export const roomService = {
+  /** GET /room-types (the API pages its lists; 100 is its maximum page size). */
   async getRoomTypes(): Promise<RoomType[]> {
-    const { data } = await api.get<RoomType[]>('/roomTypes')
-    return data
+    const { data } = await api.get<Paginated<RoomType>>('/room-types', {
+      params: { limit: 100 },
+    })
+    return data.data
   },
 
   async getRoomType(id: number): Promise<RoomType> {
-    const { data } = await api.get<RoomType>(`/roomTypes/${id}`)
+    const { data } = await api.get<RoomType>(`/room-types/${id}`)
     return data
   },
 
-
-  // find all room types that have at least one free room for the requested dates and number of guests
-  async searchAvailable(q: AvailabilityQuery): Promise<RoomType[]> {
-    const [types, { rooms, bookings }] = await Promise.all([
-      roomService.getRoomTypes(),
-      loadRoomsAndBookings(),
-    ])
-    return types.filter(
-      (type) =>
-        type.capacity >= q.guests &&
-        rooms.some((room) => room.roomTypeId === type.id && roomIsFree(room, bookings, q)),
-    )
+  /**
+   * Room types with at least one room free for EVERY night, with how many are free.
+   * The SERVER checks availability (GET /room-types/available).
+   *
+   * The API counts the capacity of all free rooms together, because one booking
+   * can mix several rooms: it returns [] when they cannot host the whole group.
+   */
+  async searchAvailable(q: AvailabilityQuery): Promise<AvailableRoomType[]> {
+    // Send ONLY these 3 fields: the API rejects unknown ones (forbidNonWhitelisted -> 400)
+    const params = { checkIn: q.checkIn, checkOut: q.checkOut, guests: q.guests }
+    const { data } = await api.get<AvailableRoomType[]>('/room-types/available', { params })
+    return data
   },
 
-  // pick a specific room
-  async findFreeRoom(roomTypeId: number, q: AvailabilityQuery): Promise<Room | null> {
-    const { rooms, bookings } = await loadRoomsAndBookings()
-    return rooms.find((r) => r.roomTypeId === roomTypeId && roomIsFree(r, bookings, q)) ?? null
+  /**
+   * Free rooms per room type for these dates: roomTypeId -> count (checkout page).
+   * Asks with 1 guest so the API returns every free room; whether the chosen
+   * rooms fit the group is checked separately (validateRooms).
+   */
+  async countFreeRooms(q: Pick<AvailabilityQuery, 'checkIn' | 'checkOut'>): Promise<Map<number, number>> {
+    const types = await roomService.searchAvailable({ ...q, guests: 1 })
+    return new Map(types.map((type) => [type.id, type.freeRooms]))
+  },
+
+  /**
+   * Is one room of this type free for these dates, and big enough for the group?
+   * (live check in the booking card, which books ONE room)
+   */
+  async isAvailable(roomTypeId: number, q: AvailabilityQuery): Promise<boolean> {
+    const types = await roomService.searchAvailable(q)
+    return types.some((type) => type.id === roomTypeId && type.capacity >= q.guests)
   },
 }

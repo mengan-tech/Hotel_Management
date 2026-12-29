@@ -1,4 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -65,9 +69,13 @@ export class RoomsService {
   async remove(id: number) {
     await this.requireRoom(id);
 
-    const history = await this.prisma.bookedRoom.count({ where: { roomId: id } });
+    const history = await this.prisma.bookedRoom.count({
+      where: { roomId: id },
+    });
     if (history > 0) {
-      throw new ConflictException(`Room ${id} has booking history and cannot be deleted`);
+      throw new ConflictException(
+        `Room ${id} has booking history and cannot be deleted`,
+      );
     }
 
     await this.prisma.room.delete({ where: { id } });
@@ -80,7 +88,9 @@ export class RoomsService {
   }
 
   private async requireRoomType(roomTypeId: number) {
-    const roomType = await this.prisma.roomType.findUnique({ where: { id: roomTypeId } });
+    const roomType = await this.prisma.roomType.findUnique({
+      where: { id: roomTypeId },
+    });
     if (!roomType) throw new NotFoundException(`No room type ${roomTypeId}`);
     return roomType;
   }

@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { QueryUserDto } from './dto/query-user.dto';
 
 // passwordHash is never selected, so it cannot leak into a response.
-const PUBLIC_FIELDS = {
+export const PUBLIC_FIELDS = {
   id: true,
   name: true,
   email: true,

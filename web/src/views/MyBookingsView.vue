@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import { apiMessage } from '@/services/api'
 import { bookingService } from '@/services/bookingService'
 import { useAuthStore } from '@/stores/auth'
 import type { Booking } from '@/types'
@@ -20,11 +21,11 @@ const loading = ref(true)
 const error = ref(false)
 
 async function load() {
-  if (!auth.user) return 
+  if (!auth.user) return // the route guard already sends guests to /login
   loading.value = true
   error.value = false
   try {
-    bookings.value = await bookingService.getMyBookings(auth.user.id)
+    bookings.value = await bookingService.getMyBookings()
   } catch {
     error.value = true
   } finally {
@@ -33,7 +34,7 @@ async function load() {
 }
 onMounted(load)
 
-//Tabs 
+// ---- Tabs ----
 function tabOf(b: Booking): Exclude<Tab, 'all'> {
   if (b.status === 'CANCELLED') return 'cancelled'
   if (b.status === 'CHECKED_OUT' || b.status === 'NO_SHOW' || b.checkOut < today) return 'past'
@@ -52,7 +53,7 @@ const visible = computed(() =>
   tab.value === 'all' ? bookings.value : bookings.value.filter((b) => tabOf(b) === tab.value),
 )
 
-// Cancel 
+// ---- Cancel (SRS: only PENDING/CONFIRMED, before the check-in date) ----
 const canCancel = (b: Booking) =>
   (b.status === 'PENDING' || b.status === 'CONFIRMED') && b.checkIn > today
 const confirmingId = ref<number | null>(null)
@@ -64,17 +65,19 @@ async function cancel(b: Booking) {
   actionError.value = null
   try {
     const updated = await bookingService.cancelBooking(b.id)
+    // keep the joined roomType/room, only update the status
     bookings.value = bookings.value.map((x) =>
       x.id === b.id ? { ...x, status: updated.status } : x,
     )
-  } catch {
-    actionError.value = "Couldn't cancel the booking. Try again."
+  } catch (e) {
+    actionError.value = apiMessage(e, "Couldn't cancel the booking. Try again.")
   } finally {
     cancellingId.value = null
     confirmingId.value = null
   }
 }
 
+// ---- Helpers for the template ----
 const code = (b: Booking) => `#HMS-${String(b.id).padStart(4, '0')}`
 const nights = (b: Booking) => nightsBetween(b.checkIn, b.checkOut)
 const createdId = computed(() => Number(route.query.created) || null)
@@ -158,8 +161,17 @@ const createdId = computed(() => Number(route.query.created) || null)
           :class="b.id === createdId ? 'border-emerald-300' : 'border-line'"
         >
           <div
-            class="hidden h-20 w-28 shrink-0 rounded-lg bg-linear-to-br from-sky-100 to-indigo-200 md:block"
-          />
+            class="hidden h-20 w-28 shrink-0 overflow-hidden rounded-lg bg-linear-to-br from-sky-100 to-indigo-200 md:block"
+          >
+            <img
+              v-if="b.roomType?.photos[0]"
+              :src="b.roomType.photos[0]"
+              alt=""
+              loading="lazy"
+              class="size-full object-cover"
+              @error="($event.target as HTMLImageElement).remove()"
+            />
+          </div>
 
           <div class="flex-1">
             <p class="text-xs text-muted">{{ code(b) }}</p>

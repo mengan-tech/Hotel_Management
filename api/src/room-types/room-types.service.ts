@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AvailabilityQueryDto } from './dto/availability-query.dto';
@@ -35,7 +39,10 @@ export class RoomTypesService {
       this.prisma.roomType.count({ where }),
     ]);
 
-    return { data: rows.map((row) => this.toJson(row)), meta: { page, limit, total } };
+    return {
+      data: rows.map((row) => this.toJson(row)),
+      meta: { page, limit, total },
+    };
   }
 
   async findOne(id: number) {
@@ -51,14 +58,20 @@ export class RoomTypesService {
 
   async update(id: number, dto: UpdateRoomTypeDto) {
     await this.findOne(id);
-    const updated = await this.prisma.roomType.update({ where: { id }, data: dto });
+    const updated = await this.prisma.roomType.update({
+      where: { id },
+      data: dto,
+    });
     return this.toJson(updated);
   }
 
   // Room types are never deleted: bookings point at them, so they are deactivated.
   async remove(id: number) {
     await this.findOne(id);
-    await this.prisma.roomType.update({ where: { id }, data: { active: false } });
+    await this.prisma.roomType.update({
+      where: { id },
+      data: { active: false },
+    });
   }
 
   async findAvailable(query: AvailabilityQueryDto) {
@@ -92,18 +105,26 @@ export class RoomTypesService {
     const available = types
       .map(({ rooms, ...type }) => ({
         ...this.toJson(type as MoneyFields & typeof type),
-        freeRooms: rooms.filter((room) => room.status !== 'MAINTENANCE' && !taken.has(room.id))
-          .length,
+        freeRooms: rooms.filter(
+          (room) => room.status !== 'MAINTENANCE' && !taken.has(room.id),
+        ).length,
       }))
       .filter((type) => type.freeRooms > 0);
 
     // The search only makes sense if the free rooms can host this many guests.
-    const capacity = available.reduce((sum, type) => sum + type.capacity * type.freeRooms, 0);
+    const capacity = available.reduce(
+      (sum, type) => sum + type.capacity * type.freeRooms,
+      0,
+    );
     return capacity >= query.guests ? available : [];
   }
 
   // Prisma returns money as Decimal; the frontend types expect numbers.
   private toJson<T extends MoneyFields>(row: T) {
-    return { ...row, priceUsd: Number(row.priceUsd), priceKhr: Number(row.priceKhr) };
+    return {
+      ...row,
+      priceUsd: Number(row.priceUsd),
+      priceKhr: Number(row.priceKhr),
+    };
   }
 }

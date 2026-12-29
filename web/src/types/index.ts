@@ -26,6 +26,11 @@ export interface RoomType {
   photos: string[]
 }
 
+/** GET /room-types/available: a room type plus how many of its rooms are free for the dates. */
+export interface AvailableRoomType extends RoomType {
+  freeRooms: number
+}
+
 export interface Room {
   id: number
   number: string
@@ -36,11 +41,12 @@ export interface Room {
 
 export interface Booking {
   id: number
-  userId: number
+  userId: number | null // null for a walk-in booking made at the front desk
+  guestName?: string // walk-in only
   roomTypeId: number
   roomId: number | null
-  checkIn: string // use this format "YYYY-MM-DD"
-  checkOut: string // use this format "YYYY-MM-DD"
+  checkIn: string
+  checkOut: string
   guests: number
   status: BookingStatus
   specialRequest?: string
@@ -49,17 +55,23 @@ export interface Booking {
   room?: Room
 }
 
-// Checking for available room in the database
 export interface AvailabilityQuery {
   checkIn: string
   checkOut: string
   guests: number
 }
 
-// Input for creating a booking
-export interface CreateBookingInput {
-  userId: number
+/** One line of a booking: how many rooms of one room type. */
+export interface DraftItem {
   roomTypeId: number
+  quantity: number
+}
+
+// What the browser sends. No userId and no price: the API takes the guest
+// from the login cookie and calculates the total from database prices.
+// One booking can hold several room types, each with a quantity.
+export interface CreateBookingInput {
+  items: DraftItem[]
   checkIn: string
   checkOut: string
   guests: number
@@ -76,4 +88,10 @@ export interface RegisterInput {
   email: string
   phone: string
   password: string
+}
+
+/** A list answer from the API: GET /room-types, /bookings ... */
+export interface Paginated<T> {
+  data: T[]
+  meta: { page: number; limit: number; total: number }
 }

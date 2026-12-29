@@ -6,18 +6,20 @@ A web application for a small hotel: guests search free rooms by date and book o
 ![a login page of our hotel](docs/screenshots/login.png)
 ![Create account if you don't have one](docs/screenshots/sign_up.png)
 ![Details of a room and booking](docs/screenshots/bookingRoom.png)
+![Front Desk](docs/screenshots/front_desk.png)
 
 
 ## Architecture:
-- M1 (Frontend prototype): **the Vue app talks to a mock api made with json-server: web (HTTP/JSON) -> json-server (service) -> db.json acts as a database for a time being**
-
-- M2 (Backend): **The api exists but the SPA still use the mock (we not yet integrate between frontend and backend). The api (request something) that open on port 3000 and it goes through the prisma which is the data access layer. This layer will fetch data from the PostgreSQL on a port 3001.**
+Browser ──▶ web (Vue 3 + TypeScript, Vite :5173)
+              │  /api/...   (Vite proxy in dev, Nginx in M5: one origin, no CORS problems)
+              ▼
+            api (NestJS :3000) ──Prisma──▶ PostgreSQL (Docker :5432)
 
 ## Run it locally
 ### 1. Database 
 ```bash
-docker compose up -d
-docker compose ps
+docker compose up -d db
+docker compose ps (Optional)
 ```
 
 ### 2. API -> http://localhost:3000/api/docs
@@ -25,8 +27,8 @@ docker compose ps
 cd api
 npm install # if running this for the first time
 cp .env.example .env
-npx prisma migrate dev
-npm run db:seed
+npx prisma migrate deploy
+npx prisma db seed
 npm run start:dev
 ```
 
@@ -34,7 +36,6 @@ npm run start:dev
 ```bash
 cd web
 npm install # run this for the first time
-npm run mock # run this now cause not yet integrate
 npm run dev
 ```
 
@@ -61,11 +62,6 @@ web/src/:
  - bookings: booking CRUD
  - users: Read-only user, passwordHash
 
-## Request lifecycle
-Http request:
- - mi
-
-
 
 ## Environment variables
 
@@ -74,15 +70,19 @@ Http request:
 | DATABASE_URL | PostgreSQL connection string | postgresql://hotel:hotel@127.0.0.1:5432/hotel?schema=public |
 | PORT | API port | 3000 |
 | CORS_ORIGIN | Allowed browser origin | http://localhost:5173 |
+| JWT_SECRET| Secret that sign for login | create one with node -e "console.log(require('crypto').randomBytes(48).toString('hex'))" |
 
 ## Test accounts (seeded)
 | Role| Email| Password|
 |---|---|---|
 | Guest| mengan@example.com|Password123! |
 | Receptionist|reception@example.com | Password123! |
+| Manager|manager@example.com | Password123! |
 
 ## API documentation
-Swagger UI at http://localhost:3000/api/docs · contract in docs/api.md · ERD in docs/erd.md
+- Swagger UI at http://localhost:3000/api/docs · contract in docs/api.md · ERD in docs/erd.md
+- Contract: docs/api.md, ERD: docs/erd.md
+- Manual request: api/requests.http
 
 ## Tests
 'cd api && npm test' · 'npm run test:e2e'

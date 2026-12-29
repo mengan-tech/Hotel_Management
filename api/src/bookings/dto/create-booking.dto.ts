@@ -40,7 +40,7 @@ export class CreateBookingDto {
 
   @IsInt()
   @Min(1)
-  @Max(20)
+  @Max(10)
   guests!: number;
 
   @IsOptional()

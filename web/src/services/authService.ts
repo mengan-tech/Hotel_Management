@@ -1,33 +1,43 @@
-import { api } from './api'
+import { api, apiStatus } from './api'
 import type { LoginInput, RegisterInput, User } from '@/types'
 
-// MOCK ONLY: json-server has no passwords and no tokens.
-// - login: finds the user by email; the password is NOT checked.
-// - register: the password is NOT sent or stored.
-// In M3: POST /auth/login and POST /auth/register on NestJS
-// (bcrypt-hashed passwords, a JWT is returned).
+// The token is in an httpOnly cookie that JavaScript cannot read.
+// The browser sends it automatically; Vue only ever sees the user.
 export const authService = {
+  /** Returns the user, or null when the email/password is wrong (401). */
   async login(credentials: LoginInput): Promise<User | null> {
-    const { data } = await api.get<User[]>('/users', {
-      params: { email: credentials.email.trim().toLowerCase() },
-    })
-    return data[0] ?? null
+    try {
+      const { data } = await api.post<User>('/auth/login', credentials)
+      return data
+    } catch (e) {
+      if (apiStatus(e) === 401) return null
+      throw e
+    }
   },
 
-  async emailExists(email: string): Promise<boolean> {
-    const { data } = await api.get<User[]>('/users', {
-      params: { email: email.trim().toLowerCase() },
-    })
-    return data.length > 0
+  /** Creates a GUEST account; the API logs it in (sets the cookie). 409 = email taken. */
+  async register(input: RegisterInput): Promise<User | 'email-taken'> {
+    try {
+      const { data } = await api.post<User>('/auth/register', input)
+      return data
+    } catch (e) {
+      if (apiStatus(e) === 409) return 'email-taken'
+      throw e
+    }
   },
 
-  async register(input: RegisterInput): Promise<User> {
-    const { data } = await api.post<User>('/users', {
-      name: input.name.trim(),
-      email: input.email.trim().toLowerCase(),
-      phone: input.phone.trim(),
-      role: 'GUEST', // guests register themselves
-    })
-    return data
+  async logout(): Promise<void> {
+    await api.post('/auth/logout')
+  },
+
+  /** Who is logged in? null when there is no valid cookie (401). */
+  async me(): Promise<User | null> {
+    try {
+      const { data } = await api.get<User>('/auth/me')
+      return data
+    } catch (e) {
+      if (apiStatus(e) === 401) return null
+      throw e
+    }
   },
 }

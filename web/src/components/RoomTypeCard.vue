@@ -6,7 +6,8 @@ import { formatKhr, formatUsd, plural } from '@/utils/format'
 
 const props = defineProps<{
   roomType: RoomType
-  query?: AvailabilityQuery | null 
+  query?: AvailabilityQuery | null
+  freeRooms?: number // free rooms for the searched dates (search results only)
 }>()
 
 const detailLink = computed(() => ({
@@ -36,6 +37,9 @@ const detailLink = computed(() => ({
       <h3 class="font-semibold">{{ roomType.name }}</h3>
       <p class="text-xs text-muted">
         {{ plural(roomType.capacity, 'guest') }} · {{ roomType.bed }} · {{ roomType.sizeM2 }} m²
+      </p>
+      <p v-if="freeRooms !== undefined" class="text-xs font-medium text-emerald-700">
+        {{ plural(freeRooms, 'room') }} left for your dates
       </p>
 
       <div class="mt-auto flex items-end justify-between gap-2 pt-4">

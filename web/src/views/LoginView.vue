@@ -15,7 +15,8 @@ const errors = ref<Errors<keyof LoginInput>>({})
 const serverError = ref<string | null>(null)
 const submitting = ref(false)
 
-// Where to go after login. Only allow relative paths
+// Where to go after login. Only allow paths inside this site ("/..."),
+// never "//evil.com" or "https://...": that would be an open redirect.
 const redirectTo = computed(() => {
   const r = route.query.redirect
   return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/'
@@ -30,6 +31,7 @@ async function onSubmit() {
   try {
     const ok = await auth.login(form.value)
     if (ok) router.replace(redirectTo.value)
+    // Same message for "wrong email" and "wrong password": don't tell attackers which emails exist
     else serverError.value = 'Invalid email or password.'
   } catch {
     serverError.value = "Couldn't reach the server. Try again."
@@ -90,10 +92,5 @@ async function onSubmit() {
         </RouterLink>
       </p>
     </form>
-
-    <p class="mt-4 text-center text-xs text-muted">
-      Mock accounts (M1): mengan@example.com · reception@example.com · manager@example.com — any
-      password.
-    </p>
   </section>
 </template>

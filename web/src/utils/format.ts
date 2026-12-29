@@ -1,8 +1,5 @@
-// Small helpers for dates ("YYYY-MM-DD" strings) and prices.
-// Dates are kept as strings because the API and json-server use that format,
-// and "2026-11-20" < "2026-11-22" compares correctly as text.
-
 /** Turn a Date into "YYYY-MM-DD" using the local time zone. */
+// Object -> String date
 export function toISODate(date: Date): string {
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, '0')
@@ -11,6 +8,7 @@ export function toISODate(date: Date): string {
 }
 
 /** "YYYY-MM-DD" -> Date at local midnight (avoids UTC shifting the day). */
+// string -> object Date
 function parseISODate(iso: string): Date {
   return new Date(`${iso}T00:00:00`)
 }

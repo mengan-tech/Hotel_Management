@@ -5,8 +5,9 @@ import { addDays, nightsBetween, plural, todayISO } from './format'
 export const LIMITS = {
   maxNights: 21,
   maxDaysAhead: 300,
-  maxGuests: 10,
+  maxGuests: 15,
   maxRequestLength: 300,
+  maxRoomsPerBooking: 5,
   minPassword: 8,
 } as const
 
@@ -26,24 +27,19 @@ export function validateStay(
   const today = options.today ?? todayISO()
   const e: StayErrors = {}
 
-  if (!q.checkIn){
+  if (!q.checkIn) {
     e.checkIn = 'Choose a check-in date.'
-  } 
-  else if (q.checkIn < today){
+  } else if (q.checkIn < today) {
     e.checkIn = 'Check-in cannot be in the past.'
-  }
-  else if (q.checkIn > addDays(today, LIMITS.maxDaysAhead)){
+  } else if (q.checkIn > addDays(today, LIMITS.maxDaysAhead)) {
     e.checkIn = `You can book at most ${LIMITS.maxDaysAhead} days ahead.`
   }
-    
 
-  if (!q.checkOut){
+  if (!q.checkOut) {
     e.checkOut = 'Choose a check-out date.'
-  } 
-  else if (q.checkIn && q.checkOut <= q.checkIn) {
+  } else if (q.checkIn && q.checkOut <= q.checkIn) {
     e.checkOut = 'Check-out must be after check-in.'
-  }
-  else if (q.checkIn && nightsBetween(q.checkIn, q.checkOut) > LIMITS.maxNights) {
+  } else if (q.checkIn && nightsBetween(q.checkIn, q.checkOut) > LIMITS.maxNights) {
     e.checkOut = `A stay can be at most ${LIMITS.maxNights} nights.`
   }
 
@@ -56,6 +52,22 @@ export function validateStay(
   }
 
   return e
+}
+
+// Validate the rooms of a booking: at least one room, not too many,
+// and enough beds for the whole group.
+export function validateRooms(
+  rooms: { quantity: number; capacity: number }[],
+  guests: number,
+): string | undefined {
+  const count = rooms.reduce((sum, r) => sum + r.quantity, 0)
+  const capacity = rooms.reduce((sum, r) => sum + r.quantity * r.capacity, 0)
+  if (count === 0) return 'Add at least one room.'
+  if (count > LIMITS.maxRoomsPerBooking)
+    return `At most ${LIMITS.maxRoomsPerBooking} rooms per booking.`
+  if (guests > capacity)
+    return `These rooms fit ${plural(capacity, 'guest')}. Add a room or choose fewer guests.`
+  return undefined
 }
 
 export function validateLogin(input: LoginInput): Errors<keyof LoginInput> {
